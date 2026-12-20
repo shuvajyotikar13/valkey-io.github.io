@@ -101,7 +101,7 @@ set transition_id and checkpoint_ref
 return OK
 ```
 
-The transition_id is therefore bound to the complete content-addressed checkpoint_ref. An identical retry returns ALREADY_APPLIED only while the submitted owner and epoch remain current and that transition is still the latest saved transition. Reusing the ID with another payload reference returns TRANSITION_PAYLOAD_CONFLICT and leaves the accepted state unchanged.
+Retries must preserve the original expected_version, transition_id, and checkpoint_ref. While the owner and epoch remain current and the transition is still the latest saved transition, an identical retry returns ALREADY_APPLIED. A retry with the same ID and original expected version but a different payload reference returns TRANSITION_PAYLOAD_CONFLICT. Reusing the ID with an updated expected version can bypass this replay check, so callers must assign a new ID to each new logical transition.
 
 This guarantee covers only the latest saved transition ID. Detecting an older retry after a newer transition replaces it requires a retained journal or another authoritative reconciliation record.
 
@@ -191,7 +191,7 @@ Five cells are expected violations: all three blind-write cells, scenario B for 
 | --- | --- | --- |
 | Wrong owner at current epoch | OWNER_MISMATCH; owner B/epoch 43/version 12 unchanged | 30/30 |
 | Identical replay after a lost response | Two physical attempts, one logical commit; ALREADY_APPLIED | 30/30 |
-| Same transition ID, different payload reference | TRANSITION_PAYLOAD_CONFLICT; original reference retained | 30/30 |
+| Same transition ID and original expected version, different payload reference | TRANSITION_PAYLOAD_CONFLICT; original reference retained | 30/30 |
 | Payload stored but metadata rejected | Orphan detected and cleaned; no accepted missing reference | 30/30 |
 | Valid checkpoint progress | Every accepted state passes owner, epoch, version, ID, and reference audit | 300,000/300,000 |
 | Primary loss after WAIT | Every acknowledged contract state and payload reference survives promotion | 3,000/3,000 across 30 primary-loss events |
@@ -238,7 +238,7 @@ Do not equate command success with workflow correctness. The blind-write control
 
 Keep ownership fencing and checkpoint sequencing separate. Owner plus epoch excludes former owners; version comparison serializes current-owner transitions.
 
-Bind retries to payload identity. A transition ID alone is not enough when the same ID can arrive with different content.
+Keep retry arguments stable. Preserve the original expected version, transition ID, and payload reference across retries. Use a new ID for each new logical transition.
 
 Audit acknowledged state after the failure you claim to tolerate. An acknowledgment policy is an input to the recovery contract, not proof of survival.
 
